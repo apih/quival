@@ -123,11 +123,65 @@ export function parseCsvString(value) {
   return result;
 }
 
+const applyRelativeOffset = (date, amount, unit) => {
+  if (unit === 'second') {
+    date.setSeconds(date.getSeconds() + amount);
+  } else if (unit === 'minute') {
+    date.setMinutes(date.getMinutes() + amount);
+  } else if (unit === 'hour') {
+    date.setHours(date.getHours() + amount);
+  } else if (unit === 'day') {
+    date.setDate(date.getDate() + amount);
+  } else if (unit === 'week') {
+    date.setDate(date.getDate() + amount * 7);
+  } else if (unit === 'month') {
+    date.setMonth(date.getMonth() + amount);
+  } else if (unit === 'year') {
+    date.setFullYear(date.getFullYear() + amount);
+  }
+
+  return date;
+};
+
 export function parseDate(value) {
   if (value instanceof Date) {
     return value;
   } else if (isEmpty(value) || typeof value !== 'string') {
     return new Date('');
+  }
+
+  const keyword = value.trim().toLowerCase();
+
+  if (keyword === 'now') {
+    return new Date();
+  }
+
+  if (keyword === 'today' || keyword === 'yesterday' || keyword === 'tomorrow') {
+    const date = new Date();
+
+    date.setHours(0, 0, 0, 0);
+
+    return applyRelativeOffset(date, keyword === 'yesterday' ? -1 : keyword === 'tomorrow' ? 1 : 0, 'day');
+  }
+
+  const relativeMatch = keyword.match(/^(?:(last|this|next)\s+|([+-]?)(\d+)\s*)(second|minute|hour|day|week|month|year)(s?)$/);
+
+  if (relativeMatch !== null) {
+    const [, modifier, sign, amount, unit, plural] = relativeMatch;
+
+    if (!modifier) {
+      return applyRelativeOffset(new Date(), (sign === '-' ? -1 : 1) * parseInt(amount, 10), unit);
+    }
+
+    const date = new Date();
+    const offset = { last: -1, this: 0, next: 1 }[modifier];
+
+    // Same as PHP, last, this or next week moves to Monday of that week
+    if (unit === 'week' && !plural) {
+      return applyRelativeOffset(date, offset * 7 - ((date.getDay() + 6) % 7), 'day');
+    }
+
+    return applyRelativeOffset(date, offset, unit);
   }
 
   let match, years, months, days, hours, minutes, seconds, meridiem;

@@ -150,6 +150,63 @@ describe('Helpers', () => {
     assert.deepEqual(parseDate('08:40 am 11-08-2023'), date6);
   });
 
+  it('parseDate with relative strings', () => {
+    const assertNear = (actual, expected) => assert(Math.abs(actual - expected) < 1000, `${actual} is not near ${expected}`);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    assertNear(parseDate('now'), new Date());
+    assertNear(parseDate(' NOW '), new Date());
+
+    assert.deepEqual(parseDate('today'), today);
+    assert.deepEqual(parseDate('Today'), today);
+    assert.deepEqual(parseDate('yesterday'), new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
+    assert.deepEqual(parseDate('tomorrow'), new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+
+    const offsets = {
+      '+30 seconds': ['Seconds', 30],
+      '-15 minutes': ['Minutes', -15],
+      '+2 hours': ['Hours', 2],
+      '+1 day': ['Date', 1],
+      '-3days': ['Date', -3],
+      '+2 weeks': ['Date', 14],
+      '-1 month': ['Month', -1],
+      '+10 years': ['FullYear', 10],
+      '1 day': ['Date', 1],
+      '2weeks': ['Date', 14],
+      '0 days': ['Date', 0],
+      'last day': ['Date', -1],
+      'last weeks': ['Date', -7],
+      'Last  Month': ['Month', -1],
+      'last year': ['FullYear', -1],
+      'this hour': ['Hours', 0],
+      'this month': ['Month', 0],
+      'next second': ['Seconds', 1],
+      'next day': ['Date', 1],
+      'next weeks': ['Date', 7],
+      'Next Year': ['FullYear', 1],
+    };
+
+    for (const [value, [unit, amount]] of Object.entries(offsets)) {
+      const expected = new Date();
+      expected[`set${unit}`](expected[`get${unit}`]() + amount);
+
+      assertNear(parseDate(value), expected);
+    }
+
+    // A modifier with singular week moves to Monday of the target week
+    const monday = new Date();
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+
+    for (const [value, amount] of Object.entries({ 'last week': -7, 'this week': 0, 'NEXT  Week': 7 })) {
+      const expected = new Date(monday);
+      expected.setDate(expected.getDate() + amount);
+
+      assertNear(parseDate(value), expected);
+    }
+  });
+
   it('parseDateByFormat', () => {
     const date1 = new Date('2023/08/11 00:00:00');
     const date2 = new Date('2023/08/11 08:40:50 am');

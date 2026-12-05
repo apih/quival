@@ -192,6 +192,34 @@ describe('Validation', () => {
       assert(await validator.fails());
     });
 
+    it(`Supports relative date strings`, async () => {
+      const format = (offset) => {
+        const date = new Date();
+        date.setDate(date.getDate() + offset);
+
+        return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+      };
+
+      const validator = new Validator({ field: format(1) }, { field: 'after:today' });
+      assert(await validator.passes());
+
+      validator.setData({ field: format(0) });
+      assert(await validator.fails());
+
+      validator.setRules({ field: 'after:yesterday|before:tomorrow' });
+      assert(await validator.passes());
+
+      validator.setRules({ field: 'after:-1 week|before:+1 week' });
+      assert(await validator.passes());
+
+      validator.setData({ field: format(-8) });
+      assert(await validator.fails());
+
+      validator.setRules({ field: 'after:last day|before:next day' });
+      validator.setData({ field: format(0) });
+      assert(await validator.passes());
+    });
+
     it(`Passes when using date_format with after rule`, async () => {
       const validator = new Validator({ field: '06/15/2022' }, { field: 'date_format:m/d/Y|after:06/01/2022' });
       assert(await validator.passes());
