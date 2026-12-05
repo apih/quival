@@ -34,8 +34,17 @@ export function escapeRegExp(string) {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const wildcardRegExps = new Map();
+
 export function wildcardToRegExp(pattern) {
-  return new RegExp(`^${pattern.split('*').map(escapeRegExp).join('([^.]*)')}$`);
+  let regExp = wildcardRegExps.get(pattern);
+
+  if (typeof regExp === 'undefined') {
+    regExp = new RegExp(`^${pattern.split('*').map(escapeRegExp).join('([^.]*)')}$`);
+    wildcardRegExps.set(pattern, regExp);
+  }
+
+  return regExp;
 }
 
 export function getByPath(obj, path, defaultValue) {

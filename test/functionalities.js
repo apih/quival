@@ -148,4 +148,69 @@ describe('Functionalities', () => {
 
     assert.deepEqual((await validator.validate()).messages(), {});
   });
+
+  it('Resolve primary attribute to the first matching wildcard rule', () => {
+    const validator = new Validator({ items: [{ email: 'a' }] }, { 'items.*.email': 'string', 'items.0.*': 'string' });
+
+    assert.equal(validator.getPrimaryAttribute('items.0.email'), 'items.*.email');
+    assert.equal(validator.getPrimaryAttribute('missing'), 'missing');
+  });
+
+  it('Refresh primary attributes when data changes', () => {
+    const validator = new Validator({ items: [{ email: 'a' }, { email: 'b' }] }, { 'items.*.email': 'string' });
+
+    assert.equal(validator.getPrimaryAttribute('items.1.email'), 'items.*.email');
+
+    validator.setData({ items: [{ email: 'a' }] });
+
+    assert.equal(validator.getPrimaryAttribute('items.1.email'), 'items.1.email');
+
+    validator.setData({ items: [{ email: 'a' }, { email: 'b' }, { email: 'c' }] });
+
+    assert.equal(validator.getPrimaryAttribute('items.2.email'), 'items.*.email');
+  });
+
+  it('Refresh primary attributes when rules are replaced', () => {
+    const validator = new Validator({ items: [{ email: 'a', name: 'b' }] }, {});
+
+    assert.equal(validator.getPrimaryAttribute('items.0.email'), 'items.0.email');
+
+    validator.setRules({ 'items.*.email': 'string' });
+
+    assert.equal(validator.getPrimaryAttribute('items.0.email'), 'items.*.email');
+    assert.equal(validator.getPrimaryAttribute('items.0.name'), 'items.0.name');
+  });
+
+  it('Keep wildcard precedence when data changes', () => {
+    const validator = new Validator({ items: [] }, { 'items.*.email': 'string', 'items.0.*': 'string' });
+
+    validator.setData({ items: [{ email: 'a' }] });
+
+    assert.equal(validator.getPrimaryAttribute('items.0.email'), 'items.*.email');
+  });
+
+  it('Prefer explicit implicit attributes over wildcard rules', () => {
+    const validator = new Validator({ items: [{ email: 'a' }] }, { 'items.*.email': 'string' });
+
+    validator.addImplicitAttribute('items.0.email', 'items.0.*');
+
+    assert.equal(validator.getPrimaryAttribute('items.0.email'), 'items.0.*');
+
+    validator.setData({ items: [{ email: 'b' }] });
+
+    assert.equal(validator.getPrimaryAttribute('items.0.email'), 'items.0.*');
+  });
+
+  it('Resolve nested wildcards in cross-field rules', async () => {
+    const validator = new Validator(
+      {
+        groups: [{ items: [{ email: 'a', confirmation: 'a' }] }, { items: [{ email: 'b', confirmation: 'wrong' }] }],
+      },
+      { 'groups.*.items.*.confirmation': 'same:groups.*.items.*.email' },
+    );
+
+    assert.deepEqual((await validator.validate()).messages(), {
+      'groups.1.items.0.confirmation': ['validation.same'],
+    });
+  });
 });

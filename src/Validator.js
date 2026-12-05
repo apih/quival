@@ -94,7 +94,9 @@ export default class Validator {
   #errors;
   #skippedAttributes = [];
 
-  #implicitAttributes = {};
+  #implicitAttributes = new Map();
+  #explicitImplicitAttributes = {};
+  #primaryAttributes = null;
   #stopOnFirstFailure = false;
   #alwaysBail = false;
 
@@ -194,7 +196,8 @@ export default class Validator {
   }
 
   addImplicitAttribute(implicitAttribute, attribute) {
-    this.#implicitAttributes[implicitAttribute] = attribute;
+    this.#explicitImplicitAttributes[implicitAttribute] = attribute;
+    this.#primaryAttributes = null;
 
     return this;
   }
@@ -215,7 +218,15 @@ export default class Validator {
     const parsedRules = {};
 
     for (const [primaryAttribute, attributeRules] of Object.entries(rules)) {
-      const attributes = primaryAttribute.includes('*') ? this.parseWildcardAttribute(primaryAttribute) : [primaryAttribute];
+      let attributes = [primaryAttribute];
+
+      if (primaryAttribute.includes('*')) {
+        attributes = this.parseWildcardAttribute(primaryAttribute);
+
+        // Re-expanding a wildcard replaces its list but keeps its original precedence
+        this.#implicitAttributes.set(primaryAttribute, attributes);
+        this.#primaryAttributes = null;
+      }
 
       for (const attribute of attributes) {
         const keys = this.getExplicitKeys(primaryAttribute, attribute);
@@ -300,7 +311,6 @@ export default class Validator {
       const implicitAttributes = implicitAttribute.includes('*') ? this.parseWildcardAttribute(implicitAttribute) : [implicitAttribute];
 
       attributes.push(...implicitAttributes);
-      implicitAttributes.forEach((value) => (this.#implicitAttributes[value] = attribute));
     });
 
     return attributes;
@@ -601,7 +611,7 @@ export default class Validator {
       }
     }
 
-    if (Object.hasOwn(this.#implicitAttributes, attribute)) {
+    if (this.getPrimaryAttributes().has(attribute)) {
       return attribute;
     }
 
@@ -684,7 +694,26 @@ export default class Validator {
   }
 
   getPrimaryAttribute(attribute) {
-    return Object.hasOwn(this.#implicitAttributes, attribute) ? this.#implicitAttributes[attribute] : attribute;
+    return this.getPrimaryAttributes().get(attribute) ?? attribute;
+  }
+
+  getPrimaryAttributes() {
+    if (this.#primaryAttributes !== null) {
+      return this.#primaryAttributes;
+    }
+
+    const primaryAttributes = new Map(Object.entries(this.#explicitImplicitAttributes));
+
+    // The first wildcard that matches an attribute wins
+    for (const [unparsed, parsed] of this.#implicitAttributes) {
+      for (const attribute of parsed) {
+        if (!primaryAttributes.has(attribute)) {
+          primaryAttributes.set(attribute, unparsed);
+        }
+      }
+    }
+
+    return (this.#primaryAttributes = primaryAttributes);
   }
 
   hasAttribute(attribute) {
