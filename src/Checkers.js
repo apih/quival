@@ -6,6 +6,7 @@ import {
   isEmpty,
   isExponentWithinRange,
   isNumeric,
+  isNumericallyEqual,
   isPlainObject,
   isValidDate,
   parseDate,
@@ -820,7 +821,23 @@ export default class Checkers {
   }
 
   checkNotIn(attribute, value, parameters) {
-    return !this.checkIn(attribute, value, parameters);
+    const items = Array.isArray(value) || isPlainObject(value) ? Object.values(value) : [value];
+
+    return !items.some((item) => this.matchesAnyParameter(item, parameters));
+  }
+
+  matchesAnyParameter(value, parameters) {
+    if (Array.isArray(value) || isPlainObject(value)) {
+      return false;
+    }
+
+    value = this.castToString(value);
+
+    return parameters.some((parameter) => {
+      parameter = String(parameter);
+
+      return value === parameter || (isNumeric(value) && isNumeric(parameter) && isNumericallyEqual(value, parameter));
+    });
   }
 
   // File

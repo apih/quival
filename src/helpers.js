@@ -351,6 +351,55 @@ export function toBigDecimal(value) {
   return { unscaled: sign === '-' ? -unscaled : unscaled, scale: fraction.length - parseInt(exponent, 10) };
 }
 
+export function isNumericallyEqual(value1, value2) {
+  // Same as PHP 8's == between numeric strings
+  const parse = (value) => {
+    const string = String(value).trim();
+    const sign = string.startsWith('-') ? -1 : 1;
+
+    // PHP flags 20 or more leading digits as an overflowed integer, even before a fraction or exponent
+    if (string.match(/^[+-]?0*(\d*)/)[1].length >= 20) {
+      return { integer: null, float: Number(string), overflow: sign };
+    }
+
+    if (/^[+-]?\d+$/.test(string)) {
+      const integer = BigInt(string);
+
+      if (integer >= -(2n ** 63n) && integer < 2n ** 63n) {
+        return { integer, float: Number(integer), overflow: 0 };
+      }
+
+      return { integer: null, float: Number(string), overflow: sign };
+    }
+
+    return { integer: null, float: Number(string), overflow: 0 };
+  };
+
+  const number1 = parse(value1);
+  const number2 = parse(value2);
+
+  // Integers that overflow to the same side compare as strings
+  if (number1.overflow !== 0 && number1.overflow === number2.overflow && number1.float === number2.float) {
+    return String(value1) === String(value2);
+  }
+
+  if (number1.integer !== null && number2.integer !== null) {
+    return number1.integer === number2.integer;
+  }
+
+  // A 64-bit integer never equals an overflowed integer
+  if ((number1.integer !== null && number2.overflow !== 0) || (number2.integer !== null && number1.overflow !== 0)) {
+    return false;
+  }
+
+  // Floats that both overflow to the same infinity compare as strings
+  if (number1.float === number2.float && !Number.isFinite(number1.float)) {
+    return String(value1) === String(value2);
+  }
+
+  return number1.float === number2.float;
+}
+
 export function isPlainObject(value) {
   return Object.prototype.toString.call(value) === '[object Object]';
 }

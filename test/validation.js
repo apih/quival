@@ -1673,6 +1673,9 @@ describe('Validation', () => {
 
       validator.setProperties({ field: [1] }, { field: 'array|in:01' });
       assert(await validator.fails());
+
+      validator.setProperties({ field: '+1' }, { field: 'in:1' });
+      assert(await validator.fails());
     });
   });
 
@@ -2647,6 +2650,82 @@ describe('Validation', () => {
     it(`Fails when the field's values are in the list`, async () => {
       const validator = new Validator({ field: ['x', 'z'] }, { field: 'array|not_in:x,y,z' });
       assert(await validator.fails());
+    });
+
+    it(`Fails when the field's value is numerically equal to a listed value`, async () => {
+      const cases = [
+        ['not_in:1', '1'],
+        ['not_in:1', 1],
+        ['not_in:1', true],
+        ['not_in:1', '+1'],
+        ['not_in:1', '01'],
+        ['not_in:1', '1.0'],
+        ['not_in:1', '1e0'],
+        ['not_in:1', ' 1'],
+        ['not_in:1', '1\n'],
+        ['not_in:1', '1.'],
+        ['not_in:1,2', '+2'],
+        ['integer|not_in:0', '-0'],
+        ['numeric|not_in:1.5', '1.50'],
+        ['not_in:.5', '0.5'],
+        ['not_in:0.1', '0.1000000000000000000001'],
+        ['not_in:9223372036854775807', '9223372036854775807.0'],
+        ['not_in:100000000000000000000', '1e20'],
+      ];
+
+      for (const [rule, field] of cases) {
+        const validator = new Validator({ field }, { field: rule });
+        assert(await validator.fails(), `${rule} ${JSON.stringify(field)}`);
+      }
+    });
+
+    it(`Passes when the field's value is not numerically equal to a listed value`, async () => {
+      const cases = [
+        ['not_in:1', '2'],
+        ['not_in:1', '11'],
+        ['not_in:1', '1a'],
+        ['not_in:1', '0x1'],
+        ['not_in:1', '1.01'],
+        ['not_in:1', ''],
+        ['not_in:1', null],
+        ['not_in:abc', 'ABC'],
+        ['not_in:0', 'abc'],
+        ['not_in:0e1', '0e2-'],
+        ['integer|not_in:9007199254740992', '9007199254740993'],
+        ['not_in:9223372036854775807', '9223372036854775808'],
+        ['not_in:99999999999999999999', '99999999999999999998'],
+        ['not_in:99999999999999999999', '99999999999999999999.0'],
+        ['not_in:1e400', '2e400'],
+      ];
+
+      for (const [rule, field] of cases) {
+        const validator = new Validator({ field }, { field: rule });
+        assert(await validator.passes(), `${rule} ${JSON.stringify(field)}`);
+      }
+    });
+
+    it(`Fails when any element of an array is in the list`, async () => {
+      const validator = new Validator({ field: ['user', 'admin'] }, { field: 'array|not_in:admin' });
+      assert(await validator.fails());
+
+      validator.setData({ field: ['2', '+1'] });
+      validator.setRules({ field: 'array|not_in:1' });
+      assert(await validator.fails());
+
+      validator.setData({ field: ['admin'] });
+      validator.setRules({ field: 'not_in:admin' });
+      assert(await validator.fails());
+
+      validator.setData({ field: { a: 'user', b: 'admin' } });
+      assert(await validator.fails());
+    });
+
+    it(`Passes for empty arrays and nested arrays`, async () => {
+      const validator = new Validator({ field: [] }, { field: 'array|not_in:admin' });
+      assert(await validator.passes());
+
+      validator.setData({ field: [['admin']] });
+      assert(await validator.passes());
     });
   });
 
