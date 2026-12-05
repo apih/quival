@@ -1081,6 +1081,32 @@ describe('Validation', () => {
       const validator = new Validator({ field: ['a', 'b', 'B', 'A'] }, { 'field.*': 'distinct:ignore_case' });
       assert(await validator.fails());
     });
+
+    it(`Handles values that need escaping in JSON`, async () => {
+      const validator = new Validator({ field: ['a"b', 'a\\b', 'line\nbreak', 'tab\there', '"quoted"', 'quoted'] }, { 'field.*': 'distinct' });
+      assert(await validator.passes());
+
+      validator.setData({ field: ['a"b', 'x', 'a"b'] });
+      assert.deepEqual((await validator.validate()).keys(), ['field.0', 'field.2']);
+
+      validator.setData({ field: ['a\\b', 'line\nbreak', 'a\\b', 'line\nbreak'] });
+      assert.deepEqual((await validator.validate()).keys(), ['field.0', 'field.1', 'field.2', 'field.3']);
+
+      validator.setData({ field: [{ name: 'a\\b' }, { name: 'x' }] });
+      validator.setRules({ 'field.*.name': 'distinct' });
+      assert(await validator.passes());
+
+      validator.setData({ field: ['A"B', 'a"c'] });
+      validator.setRules({ 'field.*': 'distinct:ignore_case' });
+      assert(await validator.passes());
+
+      validator.setData({ field: ['A"B', 'a"b'] });
+      assert(await validator.fails());
+
+      validator.setData({ field: ['a"b', 'a"b', 1] });
+      validator.setRules({ 'field.*': 'distinct:strict' });
+      assert.deepEqual((await validator.validate()).keys(), ['field.0', 'field.1']);
+    });
   });
 
   describe(`Rule 'doesnt_contain'`, () => {

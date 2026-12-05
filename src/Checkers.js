@@ -756,7 +756,8 @@ export default class Checkers {
 
     const ignoreCase = parameters.includes('ignore_case');
     const isStrict = !ignoreCase && parameters.includes('strict');
-    const escapedValue = escapeRegExp(String(value));
+    // Match the value as it appears inside the JSON string, with quotes and backslashes escaped
+    const escapedValue = escapeRegExp(JSON.stringify(String(value)).slice(1, -1));
 
     let pattern = `"${escapeRegExp(unparsed.substring(index)).replaceAll('\\*', '[^."]+')}":`;
     let counter = 0;
