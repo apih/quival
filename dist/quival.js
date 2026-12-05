@@ -1,5 +1,5 @@
 /*!
- * quival v0.6.0 (git+https://github.com/apih/quival.git)
+ * quival v0.6.1 (git+https://github.com/apih/quival.git)
  * (c) 2023 Mohd Hafizuddin M Marzuki <hafizuddin_83@yahoo.com>
  * Released under the MIT License.
  */
@@ -34,8 +34,14 @@ var quival = (function (exports) {
   function escapeRegExp(string) {
     return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
+  const wildcardRegExps = new Map();
   function wildcardToRegExp(pattern) {
-    return new RegExp(`^${pattern.split('*').map(escapeRegExp).join('([^.]*)')}$`);
+    let regExp = wildcardRegExps.get(pattern);
+    if (typeof regExp === 'undefined') {
+      regExp = new RegExp(`^${pattern.split('*').map(escapeRegExp).join('([^.]*)')}$`);
+      wildcardRegExps.set(pattern, regExp);
+    }
+    return regExp;
   }
   function getByPath(obj, path, defaultValue) {
     const keys = path.split('.');
@@ -85,11 +91,56 @@ var quival = (function (exports) {
     result.push(current);
     return result;
   }
+  const applyRelativeOffset = (date, amount, unit) => {
+    if (unit === 'second') {
+      date.setSeconds(date.getSeconds() + amount);
+    } else if (unit === 'minute') {
+      date.setMinutes(date.getMinutes() + amount);
+    } else if (unit === 'hour') {
+      date.setHours(date.getHours() + amount);
+    } else if (unit === 'day') {
+      date.setDate(date.getDate() + amount);
+    } else if (unit === 'week') {
+      date.setDate(date.getDate() + amount * 7);
+    } else if (unit === 'month') {
+      date.setMonth(date.getMonth() + amount);
+    } else if (unit === 'year') {
+      date.setFullYear(date.getFullYear() + amount);
+    }
+    return date;
+  };
   function parseDate(value) {
     if (value instanceof Date) {
       return value;
     } else if (isEmpty(value) || typeof value !== 'string') {
       return new Date('');
+    }
+    const keyword = value.trim().toLowerCase();
+    if (keyword === 'now') {
+      return new Date();
+    }
+    if (keyword === 'today' || keyword === 'yesterday' || keyword === 'tomorrow') {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      return applyRelativeOffset(date, keyword === 'yesterday' ? -1 : keyword === 'tomorrow' ? 1 : 0, 'day');
+    }
+    const relativeMatch = keyword.match(/^(?:(last|this|next)\s+|([+-]?)(\d+)\s*)(second|minute|hour|day|week|month|year)(s?)$/);
+    if (relativeMatch !== null) {
+      const [, modifier, sign, amount, unit, plural] = relativeMatch;
+      if (!modifier) {
+        return applyRelativeOffset(new Date(), (sign === '-' ? -1 : 1) * parseInt(amount, 10), unit);
+      }
+      const date = new Date();
+      const offset = {
+        last: -1,
+        this: 0,
+        next: 1,
+      }[modifier];
+      // Same as PHP, last, this or next week moves to Monday of that week
+      if (unit === 'week' && !plural) {
+        return applyRelativeOffset(date, offset * 7 - ((date.getDay() + 6) % 7), 'day');
+      }
+      return applyRelativeOffset(date, offset, unit);
     }
     let match, years, months, days, hours, minutes, seconds, meridiem;
     if ((match = value.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})\s?((\d{1,2}):(\d{1,2})(:(\d{1,2}))?\s?(am|pm)?)?/i)) !== null) {
@@ -199,9 +250,6 @@ var quival = (function (exports) {
     }
     return buildDate(years, months, days, hours, minutes, seconds, meridiem);
   }
-  function getDecimalPlaces(value) {
-    return (String(value).split('.')[1] ?? '').length;
-  }
   function isDigits(value) {
     return String(value).search(/[^0-9]/) === -1;
   }
@@ -214,6 +262,82 @@ var quival = (function (exports) {
     }
     // Plain decimal notation only, same as PHP's is_numeric()
     return typeof value === 'string' && /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?[ \t\n\r\v\f]*$/i.test(value);
+  }
+  function toCharacterLength(value) {
+    // Count surrogate pairs as one character, same as PHP's mb_strlen()
+    return value.length - (value.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0);
+  }
+  function isExponentWithinRange(value) {
+    const match = String(value).match(/e([+-]?\d+)\s*$/i);
+    // Laravel limits scientific notation exponents to between -1000 and 1000
+    return match === null || Math.abs(parseInt(match[1], 10)) <= 1000;
+  }
+  function toBigDecimal(value) {
+    const match = String(value)
+      .trim()
+      .match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+    if (match === null) {
+      return null;
+    }
+    const [, sign, integer, fraction = '', exponent = '0'] = match;
+    const unscaled = BigInt(integer + fraction || '0');
+    return {
+      unscaled: sign === '-' ? -unscaled : unscaled,
+      scale: fraction.length - parseInt(exponent, 10),
+    };
+  }
+  function isNumericallyEqual(value1, value2) {
+    // Same as PHP 8's == between numeric strings
+    const parse = (value) => {
+      const string = String(value).trim();
+      const sign = string.startsWith('-') ? -1 : 1;
+      // PHP flags 20 or more leading digits as an overflowed integer, even before a fraction or exponent
+      if (string.match(/^[+-]?0*(\d*)/)[1].length >= 20) {
+        return {
+          integer: null,
+          float: Number(string),
+          overflow: sign,
+        };
+      }
+      if (/^[+-]?\d+$/.test(string)) {
+        const integer = BigInt(string);
+        if (integer >= -(2n ** 63n) && integer < 2n ** 63n) {
+          return {
+            integer,
+            float: Number(integer),
+            overflow: 0,
+          };
+        }
+        return {
+          integer: null,
+          float: Number(string),
+          overflow: sign,
+        };
+      }
+      return {
+        integer: null,
+        float: Number(string),
+        overflow: 0,
+      };
+    };
+    const number1 = parse(value1);
+    const number2 = parse(value2);
+    // Integers that overflow to the same side compare as strings
+    if (number1.overflow !== 0 && number1.overflow === number2.overflow && number1.float === number2.float) {
+      return String(value1) === String(value2);
+    }
+    if (number1.integer !== null && number2.integer !== null) {
+      return number1.integer === number2.integer;
+    }
+    // A 64-bit integer never equals an overflowed integer
+    if ((number1.integer !== null && number2.overflow !== 0) || (number2.integer !== null && number1.overflow !== 0)) {
+      return false;
+    }
+    // Floats that both overflow to the same infinity compare as strings
+    if (number1.float === number2.float && !Number.isFinite(number1.float)) {
+      return String(value1) === String(value2);
+    }
+    return number1.float === number2.float;
   }
   function isPlainObject(value) {
     return Object.prototype.toString.call(value) === '[object Object]';
@@ -278,9 +402,12 @@ var quival = (function (exports) {
       if (otherValue === '') {
         otherValue = null;
       }
-      const useNumericSize = isNumeric(value) || this.validator.hasRule(attribute, this.validator.numericRules);
+      const hasNumericRule = this.validator.hasRule(attribute, this.validator.numericRules);
+      const useNumericSize = isNumeric(value) || hasNumericRule;
       const sizeOf = (subject) => {
-        if (useNumericSize && isNumeric(subject)) {
+        if (hasNumericRule && isNumeric(subject) && !isExponentWithinRange(subject)) {
+          return NaN;
+        } else if (useNumericSize && isNumeric(subject)) {
           return parseFloat(typeof subject === 'string' ? subject.trim() : subject);
         } else if (subject instanceof File) {
           return subject.size / 1024;
@@ -291,7 +418,7 @@ var quival = (function (exports) {
         } else if (typeof subject === 'boolean') {
           return subject ? 1 : 0;
         }
-        return String(subject ?? '').length;
+        return toCharacterLength(String(subject ?? ''));
       };
       const typeOf = (subject) => {
         if (subject === null || typeof subject === 'undefined') {
@@ -415,18 +542,23 @@ var quival = (function (exports) {
       if (!isNumeric(value) || !isNumeric(parameters[0])) {
         return false;
       }
-      const numerator = Number(value);
-      const denominator = Number(parameters[0]);
-      if (numerator === 0 && denominator === 0) {
-        return false;
-      } else if (numerator === 0) {
-        return true;
-      } else if (denominator === 0) {
+      if (!isExponentWithinRange(value) || !isExponentWithinRange(parameters[0])) {
         return false;
       }
-      const decimalPlaces = Math.max(getDecimalPlaces(numerator), getDecimalPlaces(denominator));
-      const factor = 10 ** decimalPlaces;
-      return Math.round(numerator * factor) % Math.round(denominator * factor) === 0;
+      // Exact decimal arithmetic, same as Laravel's BigDecimal
+      const numerator = toBigDecimal(value);
+      const denominator = toBigDecimal(parameters[0]);
+      if (numerator === null || denominator === null) {
+        return false;
+      } else if (numerator.unscaled === 0n && denominator.unscaled === 0n) {
+        return false;
+      } else if (numerator.unscaled === 0n) {
+        return true;
+      } else if (denominator.unscaled === 0n) {
+        return false;
+      }
+      const scale = Math.max(numerator.scale, denominator.scale);
+      return (numerator.unscaled * 10n ** BigInt(scale - numerator.scale)) % (denominator.unscaled * 10n ** BigInt(scale - denominator.scale)) === 0n;
     }
     // Agreement
     checkAccepted(attribute, value, parameters) {
@@ -784,7 +916,8 @@ var quival = (function (exports) {
       }
       const ignoreCase = parameters.includes('ignore_case');
       const isStrict = !ignoreCase && parameters.includes('strict');
-      const escapedValue = escapeRegExp(String(value));
+      // Match the value as it appears inside the JSON string, with quotes and backslashes escaped
+      const escapedValue = escapeRegExp(JSON.stringify(String(value)).slice(1, -1));
       let pattern = `"${escapeRegExp(unparsed.substring(index)).replaceAll('\\*', '[^."]+')}":`;
       let counter = 0;
       if (isStrict) {
@@ -823,7 +956,18 @@ var quival = (function (exports) {
       return true;
     }
     checkNotIn(attribute, value, parameters) {
-      return !this.checkIn(attribute, value, parameters);
+      const items = Array.isArray(value) || isPlainObject(value) ? Object.values(value) : [value];
+      return !items.some((item) => this.matchesAnyParameter(item, parameters));
+    }
+    matchesAnyParameter(value, parameters) {
+      if (Array.isArray(value) || isPlainObject(value)) {
+        return false;
+      }
+      value = this.castToString(value);
+      return parameters.some((parameter) => {
+        parameter = String(parameter);
+        return value === parameter || (isNumeric(value) && isNumeric(parameter) && isNumericallyEqual(value, parameter));
+      });
     }
     // File
     checkMimetypes(attribute, value, parameters) {
@@ -907,6 +1051,10 @@ var quival = (function (exports) {
     }
     // Miscellaneous
     checkEmail(attribute, value, parameters) {
+      // RFC 5321 limits the address to 254 bytes, same as Laravel's strlen() check
+      if (new TextEncoder().encode(String(value)).length > 254) {
+        return false;
+      }
       const firstRegex =
         /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
       if (!firstRegex.test(value)) {
@@ -1458,6 +1606,8 @@ var quival = (function (exports) {
     #errors;
     #skippedAttributes;
     #implicitAttributes;
+    #explicitImplicitAttributes;
+    #primaryAttributes;
     #stopOnFirstFailure;
     #alwaysBail;
     static setLocale(locale) {
@@ -1484,7 +1634,9 @@ var quival = (function (exports) {
     }
     constructor(data = {}, rules = {}, messages = {}, attributes = {}, values = {}) {
       this.#skippedAttributes = [];
-      this.#implicitAttributes = {};
+      this.#implicitAttributes = new Map();
+      this.#explicitImplicitAttributes = {};
+      this.#primaryAttributes = null;
       this.#stopOnFirstFailure = false;
       this.#alwaysBail = false;
       this.arrayRules = ['array', 'list'];
@@ -1535,7 +1687,8 @@ var quival = (function (exports) {
       return this;
     }
     addImplicitAttribute(implicitAttribute, attribute) {
-      this.#implicitAttributes[implicitAttribute] = attribute;
+      this.#explicitImplicitAttributes[implicitAttribute] = attribute;
+      this.#primaryAttributes = null;
       return this;
     }
     stopOnFirstFailure(flag = true) {
@@ -1549,7 +1702,13 @@ var quival = (function (exports) {
     parseRules(rules) {
       const parsedRules = {};
       for (const [primaryAttribute, attributeRules] of Object.entries(rules)) {
-        const attributes = primaryAttribute.includes('*') ? this.parseWildcardAttribute(primaryAttribute) : [primaryAttribute];
+        let attributes = [primaryAttribute];
+        if (primaryAttribute.includes('*')) {
+          attributes = this.parseWildcardAttribute(primaryAttribute);
+          // Re-expanding a wildcard replaces its list but keeps its original precedence
+          this.#implicitAttributes.set(primaryAttribute, attributes);
+          this.#primaryAttributes = null;
+        }
         for (const attribute of attributes) {
           const keys = this.getExplicitKeys(primaryAttribute, attribute);
           const parsedAttributeRules = [];
@@ -1614,7 +1773,6 @@ var quival = (function (exports) {
         const implicitAttribute = [parentPath, key, childPath].filter((part) => part !== '').join('.');
         const implicitAttributes = implicitAttribute.includes('*') ? this.parseWildcardAttribute(implicitAttribute) : [implicitAttribute];
         attributes.push(...implicitAttributes);
-        implicitAttributes.forEach((value) => (this.#implicitAttributes[value] = attribute));
       });
       return attributes;
     }
@@ -1852,7 +2010,7 @@ var quival = (function (exports) {
           return line;
         }
       }
-      if (Object.hasOwn(this.#implicitAttributes, attribute)) {
+      if (this.getPrimaryAttributes().has(attribute)) {
         return attribute;
       }
       return toSnakeCase(attribute).replaceAll('_', ' ');
@@ -1888,15 +2046,15 @@ var quival = (function (exports) {
       if (isEmpty(value)) {
         return 0;
       } else if (this.hasRule(attribute, this.stringRules)) {
-        return String(value).length;
+        return toCharacterLength(String(value));
       } else if (isNumeric(value) && this.hasRule(attribute, this.numericRules)) {
-        return parseFloat(typeof value === 'string' ? value.trim() : value);
+        return isExponentWithinRange(value) ? parseFloat(typeof value === 'string' ? value.trim() : value) : NaN;
       } else if (value instanceof File) {
         return value.size / 1024;
       } else if (isPlainObject(value)) {
         return Object.keys(value).length;
       } else if (Object.hasOwn(value, 'length')) {
-        return value.length;
+        return typeof value === 'string' ? toCharacterLength(value) : value.length;
       }
       return value;
     }
@@ -1918,7 +2076,22 @@ var quival = (function (exports) {
       return false;
     }
     getPrimaryAttribute(attribute) {
-      return Object.hasOwn(this.#implicitAttributes, attribute) ? this.#implicitAttributes[attribute] : attribute;
+      return this.getPrimaryAttributes().get(attribute) ?? attribute;
+    }
+    getPrimaryAttributes() {
+      if (this.#primaryAttributes !== null) {
+        return this.#primaryAttributes;
+      }
+      const primaryAttributes = new Map(Object.entries(this.#explicitImplicitAttributes));
+      // The first wildcard that matches an attribute wins
+      for (const [unparsed, parsed] of this.#implicitAttributes) {
+        for (const attribute of parsed) {
+          if (!primaryAttributes.has(attribute)) {
+            primaryAttributes.set(attribute, unparsed);
+          }
+        }
+      }
+      return (this.#primaryAttributes = primaryAttributes);
     }
     hasAttribute(attribute) {
       return typeof this.getValue(attribute) !== 'undefined';
