@@ -312,10 +312,6 @@ export function parseDateByFormat(value, format) {
   return buildDate(years, months, days, hours, minutes, seconds, meridiem);
 }
 
-export function getDecimalPlaces(value) {
-  return (String(value).split('.')[1] ?? '').length;
-}
-
 export function isDigits(value) {
   return String(value).search(/[^0-9]/) === -1;
 }
@@ -331,6 +327,28 @@ export function isNumeric(value) {
 
   // Plain decimal notation only, same as PHP's is_numeric()
   return typeof value === 'string' && /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?[ \t\n\r\v\f]*$/i.test(value);
+}
+
+export function isExponentWithinRange(value) {
+  const match = String(value).match(/e([+-]?\d+)\s*$/i);
+
+  // Laravel limits scientific notation exponents to between -1000 and 1000
+  return match === null || Math.abs(parseInt(match[1], 10)) <= 1000;
+}
+
+export function toBigDecimal(value) {
+  const match = String(value)
+    .trim()
+    .match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+
+  if (match === null) {
+    return null;
+  }
+
+  const [, sign, integer, fraction = '', exponent = '0'] = match;
+  const unscaled = BigInt(integer + fraction || '0');
+
+  return { unscaled: sign === '-' ? -unscaled : unscaled, scale: fraction.length - parseInt(exponent, 10) };
 }
 
 export function isPlainObject(value) {

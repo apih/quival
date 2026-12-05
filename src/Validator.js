@@ -2,7 +2,18 @@ import Checkers from './Checkers.js';
 import ErrorBag from './ErrorBag.js';
 import Lang from './Lang.js';
 import Replacers from './Replacers.js';
-import { flattenObject, getByPath, isEmpty, isNumeric, isPlainObject, parseCsvString, toCamelCase, toSnakeCase, wildcardToRegExp } from './helpers.js';
+import {
+  flattenObject,
+  getByPath,
+  isEmpty,
+  isExponentWithinRange,
+  isNumeric,
+  isPlainObject,
+  parseCsvString,
+  toCamelCase,
+  toSnakeCase,
+  wildcardToRegExp,
+} from './helpers.js';
 
 export default class Validator {
   static #customCheckers = {};
@@ -658,7 +669,7 @@ export default class Validator {
     } else if (this.hasRule(attribute, this.stringRules)) {
       return String(value).length;
     } else if (isNumeric(value) && this.hasRule(attribute, this.numericRules)) {
-      return parseFloat(typeof value === 'string' ? value.trim() : value);
+      return isExponentWithinRange(value) ? parseFloat(typeof value === 'string' ? value.trim() : value) : NaN;
     } else if (value instanceof File) {
       return value.size / 1024;
     } else if (isPlainObject(value)) {

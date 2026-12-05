@@ -2,14 +2,15 @@ import {
   DATE_FORMAT_PATTERNS,
   escapeRegExp,
   flattenObject,
-  getDecimalPlaces,
   isDigits,
   isEmpty,
+  isExponentWithinRange,
   isNumeric,
   isPlainObject,
   isValidDate,
   parseDate,
   parseDateByFormat,
+  toBigDecimal,
 } from './helpers.js';
 
 export default class Checkers {
@@ -87,10 +88,13 @@ export default class Checkers {
       otherValue = null;
     }
 
-    const useNumericSize = isNumeric(value) || this.validator.hasRule(attribute, this.validator.numericRules);
+    const hasNumericRule = this.validator.hasRule(attribute, this.validator.numericRules);
+    const useNumericSize = isNumeric(value) || hasNumericRule;
 
     const sizeOf = (subject) => {
-      if (useNumericSize && isNumeric(subject)) {
+      if (hasNumericRule && isNumeric(subject) && !isExponentWithinRange(subject)) {
+        return NaN;
+      } else if (useNumericSize && isNumeric(subject)) {
         return parseFloat(typeof subject === 'string' ? subject.trim() : subject);
       } else if (subject instanceof File) {
         return subject.size / 1024;
@@ -268,21 +272,27 @@ export default class Checkers {
       return false;
     }
 
-    const numerator = Number(value);
-    const denominator = Number(parameters[0]);
-
-    if (numerator === 0 && denominator === 0) {
-      return false;
-    } else if (numerator === 0) {
-      return true;
-    } else if (denominator === 0) {
+    if (!isExponentWithinRange(value) || !isExponentWithinRange(parameters[0])) {
       return false;
     }
 
-    const decimalPlaces = Math.max(getDecimalPlaces(numerator), getDecimalPlaces(denominator));
-    const factor = 10 ** decimalPlaces;
+    // Exact decimal arithmetic, same as Laravel's BigDecimal
+    const numerator = toBigDecimal(value);
+    const denominator = toBigDecimal(parameters[0]);
 
-    return Math.round(numerator * factor) % Math.round(denominator * factor) === 0;
+    if (numerator === null || denominator === null) {
+      return false;
+    } else if (numerator.unscaled === 0n && denominator.unscaled === 0n) {
+      return false;
+    } else if (numerator.unscaled === 0n) {
+      return true;
+    } else if (denominator.unscaled === 0n) {
+      return false;
+    }
+
+    const scale = Math.max(numerator.scale, denominator.scale);
+
+    return (numerator.unscaled * 10n ** BigInt(scale - numerator.scale)) % (denominator.unscaled * 10n ** BigInt(scale - denominator.scale)) === 0n;
   }
 
   // Agreement

@@ -2566,6 +2566,66 @@ describe('Validation', () => {
       const validator = new Validator({ field: 0.75 }, { field: 'multiple_of:0.5' });
       assert(await validator.fails());
     });
+
+    it(`Uses exact decimal arithmetic`, async () => {
+      const validator = new Validator({ field: '9007199254740993' }, { field: 'multiple_of:3' });
+      assert(await validator.passes());
+
+      validator.setProperties({ field: '123456789012345678901234567890' }, { field: 'multiple_of:10' });
+      assert(await validator.passes());
+
+      validator.setProperties({ field: '1e1000' }, { field: 'multiple_of:2' });
+      assert(await validator.passes());
+
+      validator.setProperties({ field: '1e-400' }, { field: 'multiple_of:1e-401' });
+      assert(await validator.passes());
+
+      validator.setProperties({ field: '2.5E-1' }, { field: 'multiple_of:0.05' });
+      assert(await validator.passes());
+
+      validator.setProperties({ field: '1e-1000' }, { field: 'multiple_of:2' });
+      assert(await validator.fails());
+
+      validator.setProperties({ field: '10.5' }, { field: 'multiple_of:0.2' });
+      assert(await validator.fails());
+    });
+
+    it(`Fails when the scientific notation exponent is outside of allowed range`, async () => {
+      for (const field of ['1e-100000000', '1E+100000000', '1e1001', '-1e-1001']) {
+        const validator = new Validator({ field }, { field: 'multiple_of:2' });
+        assert(await validator.fails(), field);
+      }
+    });
+  });
+
+  describe(`Scientific notation exponent limit`, () => {
+    const rules = ['min:1', 'max:5', 'size:2', 'between:1,5', 'gt:1', 'gte:2', 'lt:5', 'lte:2', 'gt:other', 'gte:other', 'lt:other', 'lte:other'];
+
+    it(`Fails numeric rules when the exponent is outside of allowed range`, async () => {
+      for (const field of ['1e-100000000', '1E+100000000', '1e1001', '1e-1001', '-1e1001']) {
+        for (const rule of rules) {
+          const validator = new Validator({ field, other: '2' }, { field: `numeric|${rule}` });
+          assert(await validator.fails(), `${field} ${rule}`);
+        }
+      }
+    });
+
+    it(`Fails field comparisons when the other field's exponent is outside of allowed range`, async () => {
+      for (const other of ['1e-100000000', '1E+100000000', '1e1001', '1e-1001']) {
+        for (const rule of ['gt:other', 'gte:other', 'lt:other', 'lte:other']) {
+          const validator = new Validator({ field: '2', other }, { field: `numeric|${rule}` });
+          assert(await validator.fails(), `${other} ${rule}`);
+        }
+      }
+    });
+
+    it(`Allows exponents up to 1000`, async () => {
+      let validator = new Validator({ field: '1e1000', other: '2' }, { field: 'numeric|min:1|gt:1|gt:other' });
+      assert(await validator.passes());
+
+      validator = new Validator({ field: '1e-1000', other: '2' }, { field: 'numeric|max:5|lt:5|lt:other' });
+      assert(await validator.passes());
+    });
   });
 
   describe(`Rule 'not_in'`, () => {
