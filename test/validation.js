@@ -1194,6 +1194,25 @@ describe('Validation', () => {
       const validator = new Validator({ field: 'hafizuddin_83@yahoo' }, rules);
       assert(await validator.fails());
     });
+
+    it(`Fails when the field is longer than 254 bytes`, async () => {
+      const localPart = 'a'.repeat(64);
+      const domainAtMaximumLength = ['a'.repeat(62), 'b'.repeat(62), 'c'.repeat(60), 'd'.repeat(2)].join('.');
+      const domainOverMaximumLength = ['a'.repeat(62), 'b'.repeat(62), 'c'.repeat(62), 'd'].join('.');
+
+      const validator = new Validator({ field: `${localPart}@${domainAtMaximumLength}` }, rules);
+      assert(await validator.passes());
+
+      validator.setData({ field: `${localPart}@${domainOverMaximumLength}` });
+      assert(await validator.fails());
+
+      // Multibyte characters count by their UTF-8 bytes
+      validator.setData({ field: `${'a'.repeat(62)}é@${domainAtMaximumLength}` });
+      assert(await validator.passes());
+
+      validator.setData({ field: `${'a'.repeat(63)}é@${domainAtMaximumLength}` });
+      assert(await validator.fails());
+    });
   });
 
   describe(`Rule 'ends_with'`, () => {

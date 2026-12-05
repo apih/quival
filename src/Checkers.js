@@ -946,6 +946,11 @@ export default class Checkers {
 
   // Miscellaneous
   checkEmail(attribute, value, parameters) {
+    // RFC 5321 limits the address to 254 bytes, same as Laravel's strlen() check
+    if (new TextEncoder().encode(String(value)).length > 254) {
+      return false;
+    }
+
     const firstRegex =
       /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
 
