@@ -329,6 +329,11 @@ export function isNumeric(value) {
   return typeof value === 'string' && /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?[ \t\n\r\v\f]*$/i.test(value);
 }
 
+export function toCharacterLength(value) {
+  // Count surrogate pairs as one character, same as PHP's mb_strlen()
+  return value.length - (value.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0);
+}
+
 export function isExponentWithinRange(value) {
   const match = String(value).match(/e([+-]?\d+)\s*$/i);
 

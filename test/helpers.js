@@ -13,6 +13,7 @@ import {
   parseDateByFormat,
   setByPath,
   toCamelCase,
+  toCharacterLength,
   toSnakeCase,
 } from '../src/helpers.js';
 
@@ -277,5 +278,17 @@ describe('Helpers', () => {
     assert(isValidDate(new Date('08:40:50 am 2023/08/11')));
     assert(!isValidDate(new Date('')));
     assert(!isValidDate(new Date('08:40:50 am')));
+  });
+
+  it('toCharacterLength', () => {
+    assert.equal(toCharacterLength(''), 0);
+    assert.equal(toCharacterLength('abc'), 3);
+    assert.equal(toCharacterLength('é中'), 2);
+    assert.equal(toCharacterLength('😀'), 1);
+    assert.equal(toCharacterLength('ab😀'), 3);
+    assert.equal(toCharacterLength('𝒳𝒴'), 2);
+    assert.equal(toCharacterLength('👍🏽'), 2);
+    assert.equal(toCharacterLength('👨‍👩‍👧'), 5);
+    assert.equal(toCharacterLength('\uD800a'), 2);
   });
 });

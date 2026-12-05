@@ -12,6 +12,7 @@ import {
   parseDate,
   parseDateByFormat,
   toBigDecimal,
+  toCharacterLength,
 } from './helpers.js';
 
 export default class Checkers {
@@ -107,7 +108,7 @@ export default class Checkers {
         return subject ? 1 : 0;
       }
 
-      return String(subject ?? '').length;
+      return toCharacterLength(String(subject ?? ''));
     };
 
     const typeOf = (subject) => {

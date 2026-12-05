@@ -11,6 +11,7 @@ import {
   isPlainObject,
   parseCsvString,
   toCamelCase,
+  toCharacterLength,
   toSnakeCase,
   wildcardToRegExp,
 } from './helpers.js';
@@ -667,7 +668,7 @@ export default class Validator {
     if (isEmpty(value)) {
       return 0;
     } else if (this.hasRule(attribute, this.stringRules)) {
-      return String(value).length;
+      return toCharacterLength(String(value));
     } else if (isNumeric(value) && this.hasRule(attribute, this.numericRules)) {
       return isExponentWithinRange(value) ? parseFloat(typeof value === 'string' ? value.trim() : value) : NaN;
     } else if (value instanceof File) {
@@ -675,7 +676,7 @@ export default class Validator {
     } else if (isPlainObject(value)) {
       return Object.keys(value).length;
     } else if (Object.hasOwn(value, 'length')) {
-      return value.length;
+      return typeof value === 'string' ? toCharacterLength(value) : value.length;
     }
 
     return value;

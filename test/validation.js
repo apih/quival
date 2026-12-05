@@ -1430,6 +1430,14 @@ describe('Validation', () => {
       const validator = new Validator({ field: 'abc', other: 'abcdef' }, { field: 'string|gt:other', other: 'string' });
       assert(await validator.fails());
     });
+
+    it(`Counts characters outside the Basic Multilingual Plane as one`, async () => {
+      const validator = new Validator({ field: 'abc', other: '😀😀' }, { field: 'string|gt:other' });
+      assert(await validator.passes());
+
+      validator.setData({ field: '😀😀😀', other: 'abc' });
+      assert(await validator.fails());
+    });
   });
 
   describe(`Rule 'gte'`, () => {
@@ -3581,6 +3589,26 @@ describe('Validation', () => {
 
     it(`Fails when the string's length is greater than ${size}`, async () => {
       const validator = new Validator({ field: 'abcdefg' }, { field: `string|size:${size}` });
+      assert(await validator.fails());
+    });
+
+    it(`Counts characters outside the Basic Multilingual Plane as one`, async () => {
+      const validator = new Validator({ field: '😀' }, { field: 'string|size:1' });
+      assert(await validator.passes());
+
+      validator.setRules({ field: 'size:1' });
+      assert(await validator.passes());
+
+      validator.setData({ field: '👍🏽' });
+      validator.setRules({ field: 'string|size:2' });
+      assert(await validator.passes());
+
+      validator.setData({ field: 'ab😀' });
+      validator.setRules({ field: 'string|min:4' });
+      assert(await validator.fails());
+
+      validator.setData({ field: '😀😀😀' });
+      validator.setRules({ field: 'string|max:2' });
       assert(await validator.fails());
     });
   });
